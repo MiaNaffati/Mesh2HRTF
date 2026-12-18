@@ -72,16 +72,16 @@ class ExportMesh2HRTF(bpy.types.Operator, ExportHelper):
                      "area light named 'Plane wave'")),
                ('Vibrating elements', 'Vibrating elements',
                     ("Mesh elements with the materials given in 'Source "
-                     "materials' act as the sources (one source per "
-                     "material)"))],
+                     "names' will be asigned a velocity boundary condition"
+                     "and will act as the sources (one source per material)"))],
         default='Both ears',
         )
-    sourceMaterials: StringProperty(
-        name="Source materials",
-        description=("Materials whose mesh elements act as the sources if "
-                     "'Source type' is 'Vibrating elements', separated by "
-                     "semicolons, e.g. 'mic1; mic2'. Each material is "
-                     "simulated as a separate source"),
+    sourceNames: StringProperty(
+        name="Source names",
+        description=("If 'Source type' is 'Vibrating elements', this defines "
+                     "the material names of the elements acting as sources. "
+                     "Separated by semicolons, e.g., 'source1; source2' "
+                     "defines two sources."),
         default="",
         )
     programPath: StringProperty(
@@ -210,7 +210,7 @@ class ExportMesh2HRTF(bpy.types.Operator, ExportHelper):
         row.prop(self, "sourceType")
         if self.sourceType == "Vibrating elements":
             row = layout.row()
-            row.prop(self, "sourceMaterials")
+            row.prop(self, "sourceNames")
         row = layout.row()
         row.prop(self, "programPath")
         row = layout.row()
@@ -269,7 +269,7 @@ class ExportMesh2HRTF(bpy.types.Operator, ExportHelper):
              unit='mm',
              programPath="path/to/mesh2hrtf",
              sourceType='Both ears',
-             sourceMaterials=''
+             sourceNames=''
              ):
         """Export Mesh2HRTF project."""
 
@@ -347,12 +347,12 @@ class ExportMesh2HRTF(bpy.types.Operator, ExportHelper):
             # make subfolder
             os.mkdir(temp)
 
-        # materials acting as vibrating sources (None for analytical sources)
-        # (the string from the export menu becomes a list of material names)
-        sourceMaterials = _get_source_materials(sourceType, sourceMaterials)
+        # names of the materials acting as vibrating sources (None for analytical
+        # sources). The "Source names" string becomes a list.
+        sourceNames = _get_source_names(sourceType, sourceNames)
 
         # number of sources used to create NC.inp files
-        numSources = 1 if sourceMaterials is None else len(sourceMaterials)
+        numSources = 1 if sourceNames is None else len(sourceNames)
 
         # check input and assign unitFactor
         if unit not in ["mm", "m"]:
@@ -442,22 +442,23 @@ class ExportMesh2HRTF(bpy.types.Operator, ExportHelper):
         materials = _get_materials(bpy.data.objects['Reference'])
 
         if materials is None:
-            if sourceMaterials is not None:
+            if sourceNames is not None:
                 raise ValueError(
-                    (f"Material(s) {sourceMaterials} must be assigned to the "
+                    (f"Material(s) {sourceNames} must be assigned to the "
                      "mesh for simulations with vibrating elements."))
         else:
-            # check if all source materials are assigned to the mesh
-            if sourceMaterials is not None:
-                for material in sourceMaterials:
+            # check if all source names are assigned to the mesh
+            if sourceNames is not None:
+                for material in sourceNames:
                     if material not in materials \
                             or not materials[material]["is_used"]:
                         raise ValueError(
-                            (f"Source material '{material}' is not assigned "
+                            (f"Source name '{material}' is not assigned "
                              "to any face of the 'Reference' mesh."))
 
             # add full path of material files to the dictionary
-            materials = _get_material_files(materials, materialSearchPaths, sourceMaterials)
+            materials = _get_material_files(
+                materials, materialSearchPaths, sourceNames)
 
             # read the material data and add it to the dictionary
             materials = _read_material_data(materials)
@@ -483,7 +484,7 @@ class ExportMesh2HRTF(bpy.types.Operator, ExportHelper):
             evaluationGrids, materialSearchPaths, materials,
             speedOfSound, densityOfMedium, unit, unitFactor,
             reference, computeHRIRs,
-            sourceType, sourceMaterials, numSources, sourceXPosition,
+            sourceType, sourceNames, numSources, sourceXPosition,
             sourceYPosition, sourceZPosition,
             frequencies, frequencyStepSize, numFrequencySteps)
 
@@ -495,7 +496,7 @@ class ExportMesh2HRTF(bpy.types.Operator, ExportHelper):
 # Write NumCalc input files for all sources (NC.inp) --------------------------
         _write_nc_inp(filepath1, version, title, speedOfSound,
                       densityOfMedium, frequencies, evaluationGrids, materials,
-                      method, sourceType, sourceMaterials, numSources,
+                      method, sourceType, sourceNames, numSources,
                       sourceXPosition, sourceYPosition, sourceZPosition)
 
 # Finish ----------------------------------------------------------------------
@@ -505,13 +506,13 @@ class ExportMesh2HRTF(bpy.types.Operator, ExportHelper):
         return {'FINISHED'}
 
 
-def _get_source_materials(sourceType, sourceMaterials):
+def _get_source_names(sourceType, sourceNames):
     """
     Get the names of the materials that act as vibrating sources.
 
     Returns None for analytical sources ('Point source', 'Plane wave'),
     otherwise a list with one material name per source: 'Left ear' and/or
-    'Right ear' for the ears, the materials in `sourceMaterials` (separated
+    'Right ear' for the ears, the materials in `sourceNames` (separated
     by semicolons) for 'Vibrating elements'.
     """
     if sourceType in ["Point source", "Plane wave"]:
@@ -521,18 +522,18 @@ def _get_source_materials(sourceType, sourceMaterials):
     if sourceType in ["Left ear", "Right ear"]:
         return [sourceType]
 
-    sourceMaterials = [
-        s.strip() for s in sourceMaterials.split(";") if s.strip()]
-    if not sourceMaterials:
+    sourceNames = [
+        s.strip() for s in sourceNames.split(";") if s.strip()]
+    if not sourceNames:
         raise ValueError(
-            ("sourceMaterials must contain the name(s) of the source "
+            ("sourceNames must contain the name(s) of the source "
              "material(s) separated by semicolons if sourceType is "
              "'Vibrating elements'."))
-    if len(set(sourceMaterials)) != len(sourceMaterials):
+    if len(set(sourceNames)) < len(sourceNames):
         raise ValueError(
-            f"sourceMaterials contains duplicates: {sourceMaterials}")
+            f"sourceNames contains duplicates: {sourceNames}")
 
-    return sourceMaterials
+    return sourceNames
 
 
 def _get_source_position(sourceType, unitFactor):
@@ -824,11 +825,11 @@ def _get_materials(obj):
     return materials
 
 
-def _get_material_files(materials, materialSearchPaths, sourceMaterials):
+def _get_material_files(materials, materialSearchPaths, sourceNames):
     """Check if material files exists and return full paths as a list.
 
     Materials without a file are rigid. This is only allowed for 'Skin',
-    'Left ear', 'Right ear', 'Rigid', and the source materials.
+    'Left ear', 'Right ear', 'Rigid', and the source names.
     """
 
     # split search paths and remove leading/trailing white spaces
@@ -856,7 +857,7 @@ def _get_material_files(materials, materialSearchPaths, sourceMaterials):
         # throw error if the material is not found
         if not materialFound \
            and material not in ['Skin', 'Left ear', 'Right ear', 'Rigid'] \
-           + (sourceMaterials or []):
+           + (sourceNames or []):
             raise ValueError(f"Material file '{material}.csv' not found.")
 
     return materials
@@ -929,20 +930,21 @@ def _write_parameters_json(
         evaluationGrids, materialSearchPaths, materials,
         speedOfSound, densityOfMedium, unit, unitFactor,
         reference, computeHRIRs,
-        sourceType, sourceMaterials, numSources, sourceXPosition,
+        sourceType, sourceNames, numSources, sourceXPosition,
         sourceYPosition, sourceZPosition,
         frequencies, frequencyStepSize, numFrequencySteps):
 
     # calculate missing parameters
-    if sourceMaterials is not None:
-        # get the receiver centers and areas (one per source material)
+    if sourceNames is not None:
+        # get the receiver centers and areas of elements acting as
+        # volume velocity sources (one per source material)
         obj = bpy.data.objects['Reference']
         obj_data = obj.data
         sourceCenter, sourceArea = _calculateReceiverProperties(
-            obj, obj_data, unitFactor, sourceMaterials)
+            obj, obj_data, unitFactor, sourceNames)
 
         # single source: center as flat list [x, y, z]
-        if len(sourceMaterials) == 1:
+        if len(sourceNames) == 1:
             sourceCenter = sourceCenter[0]
 
     else:
@@ -967,7 +969,7 @@ def _write_parameters_json(
         "materials": materials,
         # Source definition
         "sourceType": sourceType,
-        **({"sourceMaterials": sourceMaterials}
+        **({"sourceNames": sourceNames}
            if sourceType == "Vibrating elements" else {}),
         "numSources": numSources,
         "sourceCenter": sourceCenter,
@@ -987,27 +989,27 @@ def _write_parameters_json(
         json.dump(parameters, file, indent=4)
 
 
-def _calculateReceiverProperties(obj, obj_data, unitFactor, sourceMaterials):
+def _calculateReceiverProperties(obj, obj_data, unitFactor, sourceNames):
     """
     Calculate center and area of receiver elements in reciprocal simulation.
 
-    Returns one center [x, y, z] and one area per entry in `sourceMaterials`.
+    Returns one center [x, y, z] and one area per entry in `sourceNames`.
     """
 
-    # init ear area (one entry per source material)
-    earArea = [0.] * len(sourceMaterials)
-    # init min and max xyz coordinates for each source material
+    # init ear area (one entry per source name)
+    earArea = [0.] * len(sourceNames)
+    # init min and max xyz coordinates for each source name
     earCenter = [[[1e6, -1e6], [1e6, -1e6], [1e6, -1e6]]
-                 for _ in sourceMaterials]
+                 for _ in sourceNames]
 
     # loop elements in obj_data
     for ii in range(len(obj_data.polygons[:])):
         material = \
             obj.material_slots[obj_data.polygons[ii].material_index].name
-        if material in sourceMaterials:
+        if material in sourceNames:
 
             # select the source
-            ear = sourceMaterials.index(material)
+            ear = sourceNames.index(material)
 
             # update min and max x,y,z-values
             for vertex in range(3):
@@ -1072,12 +1074,15 @@ def _calculateReceiverProperties(obj, obj_data, unitFactor, sourceMaterials):
                              * (side_a+side_b-side_c))
 
     # estimate the center from min and max x,y,z-values
-    earCenter = [
-        [(earCenter[ear][coord][0] + earCenter[ear][coord][1]) / 2 * unitFactor
-         for coord in range(3)]
-        for ear in range(len(sourceMaterials))]
+    centers = []
+    for ear in range(len(sourceNames)):
+        center = []
+        for coord in range(3):
+            minValue, maxValue = earCenter[ear][coord]
+            center.append((minValue + maxValue) / 2 * unitFactor)
+        centers.append(center)
 
-    return earCenter, earArea
+    return centers, earArea
 
 
 def _distribute_frequencies(minFrequency, maxFrequency,
@@ -1213,7 +1218,7 @@ def _render_pictures(filepath1, unitFactor):
 def _write_nc_inp(filepath1, version, title,
                   speedOfSound, densityOfMedium, frequencies,
                   evaluationGrids, materials, method, sourceType,
-                  sourceMaterials, numSources,
+                  sourceNames, numSources,
                   sourceXPosition, sourceYPosition, sourceZPosition):
     """Write NC.inp file that is read by NumCalc to start the simulation.
 
@@ -1305,7 +1310,7 @@ def _write_nc_inp(filepath1, version, title,
         # main parameters II --------------------------------------------------
         fw("## 2. Main Parameters II\n")
         # write number of plane waves and point sources
-        if sourceMaterials is not None:
+        if sourceNames is not None:
             fw("0 0 ")
         elif "Plane" in sourceType:
             fw("1 0 ")
@@ -1348,10 +1353,10 @@ def _write_nc_inp(filepath1, version, title,
         # assign mesh elements to boundary conditions -------------------------
         # (including the vibrating source elements)
         fw("BOUNDARY\n")
-        # write velocity condition for the current source material if using
+        # write velocity condition for the current source name if using
         # vibrating elements as the sound source
-        if sourceMaterials is not None:
-            tmpSource = sourceMaterials[source]
+        if sourceNames is not None:
+            tmpSource = sourceNames[source]
             fw(f"# {tmpSource} velocity source\n")
             fw("ELEM %i TO %i VELO 0.1 -1 0.0 -1\n" % (
                 materials[tmpSource]["index_start"],
