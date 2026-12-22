@@ -73,7 +73,9 @@ class ExportMesh2HRTF(bpy.types.Operator, ExportHelper):
                ('Vibrating elements', 'Vibrating elements',
                     ("Mesh elements with the materials given in 'Source "
                      "names' will be asigned a velocity boundary condition"
-                     "and will act as the sources (one source per material)"))],
+                     "and will act as the sources (one source per material)."
+                     "Note that processing the NumCalc output for multiple"
+                     "sources is currently  only supported by the Python API."))],
         default='Both ears',
         )
     sourceNames: StringProperty(
